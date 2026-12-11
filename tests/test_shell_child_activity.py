@@ -153,3 +153,30 @@ def test_squid_filter_does_not_parse_embedded_command_text():
     for args in (["python", "-c", "print('-m squid_pet')"],
                  ["python", "tool.py", "-m", "squid_pet"]):
         assert shell_child_activity([_FakeProc(children=[_FakeChild("python", args)])]) == (True, args)
+
+
+def test_git_fsmonitor_daemon_does_not_count_as_work():
+    daemon = ["/usr/bin/git", "-c", "core.fsmonitor=", "--literal-pathspecs",
+              "-c", "gc.auto=0", "fsmonitor--daemon", "run"]
+    proc = _FakeProc(children=[_FakeChild("git", daemon)])
+    assert shell_child_activity([proc]) == (False, None)
+
+
+def test_ordinary_git_commands_still_count():
+    for args in (["/usr/bin/git", "status"],
+                 ["/usr/bin/git", "-c", "x=y", "log", "fsmonitor--daemon"],
+                 ["/usr/bin/git", "-c"]):
+        assert shell_child_activity([_FakeProc(children=[_FakeChild("git", args)])]) == (True, args)
+
+
+def test_launcher_shell_around_git_daemon_does_not_count_as_work():
+    payload = ["/usr/bin/git", "-c", "gc.auto=0", "fsmonitor--daemon", "run"]
+    wrapper = ["/bin/sh", "-c", 'exec 3<&0; "$@" & wait', "sh", *payload]
+    proc = _FakeProc(children=[_FakeChild("sh", wrapper), _FakeChild("git", payload)])
+    assert shell_child_activity([proc]) == (False, None)
+
+
+def test_launcher_shell_around_real_work_still_counts():
+    wrapper = ["/bin/sh", "-c", 'exec 3<&0; "$@" & wait', "sh", "/usr/bin/git", "status"]
+    proc = _FakeProc(children=[_FakeChild("sh", wrapper)])
+    assert shell_child_activity([proc]) == (True, wrapper)
