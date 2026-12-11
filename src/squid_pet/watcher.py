@@ -1766,6 +1766,25 @@ def _is_support_command(cmd: list[str]) -> bool:
             if arg == "-c" or not arg.startswith("-"):
                 break
         return False
+    if (executable.name in ("sh", "bash", "zsh", "dash") and len(cmd) > 4
+            and cmd[1] == "-c" and cmd[3] == executable.name):
+        # `sh -c '<script using "$@">' sh <payload...>`: a launcher shell that
+        # runs argv[4:] as its payload. The script body is never read; the
+        # wrapper is support exactly when its payload is.
+        return _is_support_command(cmd[4:])
+    if executable.name == "git":
+        # `git fsmonitor--daemon run` is git's persistent file-watcher. An
+        # agent's git calls spawn it and it then outlives them under the agent
+        # tree, so it is not an in-flight tool call. Skip global options
+        # (`-c key=val`, `--flag`) to find the subcommand; embedded values are
+        # never parsed.
+        args = iter(cmd[1:])
+        for arg in args:
+            if arg in ("-c", "-C"):
+                next(args, None)
+            elif not arg.startswith("-"):
+                return arg == "fsmonitor--daemon"
+        return False
     if executable.name == "squid":
         return True
     if executable.name in SHELL_WRAPPER_NAMES and len(cmd) > 1:
